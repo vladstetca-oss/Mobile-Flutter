@@ -3,6 +3,8 @@ import 'package:mobile_3/theme.dart';
 import 'services/database_helper.dart';
 import 'models/food_item.dart';
 import 'package:intl/intl.dart';
+import 'history_screen.dart';
+import 'manage_items_screen.dart';
 
 void main() {
   runApp(const MomsKitchenApp());
@@ -33,7 +35,8 @@ class _OrderScreenState extends State<OrderScreen> {
   late Future<List<FoodItem>> _foodItemsFuture;
 
   final TextEditingController _targetCostController = TextEditingController();
-  final Set<int> _selectedItemIds = {};
+  // Map to track how many of each item is selected
+  final Map<int, int> _itemQuantities = {};
   double _currentTotal = 0.0;
   double _targetCost = 0.0;
   DateTime _selectedDate = DateTime.now();
@@ -47,8 +50,8 @@ class _OrderScreenState extends State<OrderScreen> {
   void _updateTotal(List<FoodItem> allItems) {
     double newTotal = 0.0;
     for (var item in allItems) {
-      if (_selectedItemIds.contains(item.id)) {
-        newTotal += item.cost;
+      if (_itemQuantities.containsKey(item.id)) {
+        newTotal += (item.cost * _itemQuantities[item.id]!);
       }
     }
     setState(() {
@@ -56,7 +59,6 @@ class _OrderScreenState extends State<OrderScreen> {
     });
   }
 
-  // NEW: Date Picker function
   Future<void> _pickDate() async {
     final DateTime? picked = await showDatePicker(
       context: context,
@@ -71,9 +73,8 @@ class _OrderScreenState extends State<OrderScreen> {
     }
   }
 
-  // NEW: Save function
   Future<void> _savePlan() async {
-    if (_selectedItemIds.isEmpty) {
+    if (_itemQuantities.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Select at least one item to save.')),
       );
@@ -86,7 +87,7 @@ class _OrderScreenState extends State<OrderScreen> {
       date: dateString,
       targetCost: _targetCost,
       totalCost: _currentTotal,
-      foodItemIds: _selectedItemIds.toList(),
+      itemQuantities: _itemQuantities, // Pass the map
     );
 
     if (!mounted) return;
@@ -101,7 +102,29 @@ class _OrderScreenState extends State<OrderScreen> {
       appBar: AppBar(
         title: const Text("Mom's Kitchen - Order"),
         actions: [
-          // Date Picker Button
+          IconButton(
+            icon: const Icon(Icons.settings),
+            tooltip: 'Manage Menu',
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (context) => const ManageItemsScreen()),
+              ).then((_) => setState(() {
+                // Refresh food list when returning
+                _foodItemsFuture = DatabaseHelper.instance.getAllFoodItems();
+              }));
+            },
+          ),
+          IconButton(
+            icon: const Icon(Icons.history),
+            tooltip: 'Order History',
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (context) => const HistoryScreen()),
+              );
+            },
+          ),
           IconButton(
             icon: const Icon(Icons.calendar_today),
             onPressed: _pickDate,
@@ -111,18 +134,16 @@ class _OrderScreenState extends State<OrderScreen> {
       ),
       body: Column(
         children: [
-          // Date Display
           Container(
             width: double.infinity,
             color: Colors.brown[100],
             padding: const EdgeInsets.all(12.0),
             child: Text(
-              'Date selected: ${DateFormat('yyyy-MM-dd').format(_selectedDate)}',
+              'Date: ${DateFormat('yyyy-MM-dd').format(_selectedDate)}',
               textAlign: TextAlign.center,
               style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
             ),
           ),
-
           Padding(
             padding: const EdgeInsets.all(16.0),
             child: TextField(
@@ -156,29 +177,54 @@ class _OrderScreenState extends State<OrderScreen> {
                   itemCount: items.length,
                   itemBuilder: (context, index) {
                     final item = items[index];
-                    final isSelected = _selectedItemIds.contains(item.id);
+                    final quantity = _itemQuantities[item.id] ?? 0;
 
-                    return CheckboxListTile(
-                      title: Text(item.name),
-                      subtitle: Text('\$${item.cost.toStringAsFixed(2)}'),
-                      value: isSelected,
-                      onChanged: (bool? value) {
-                        if (value == true) {
-                          if (_currentTotal + item.cost > _targetCost) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text('Over budget! Increase target or remove items.'),
-                                backgroundColor: Colors.red,
-                              ),
-                            );
-                            return;
-                          }
-                          _selectedItemIds.add(item.id!);
-                        } else {
-                          _selectedItemIds.remove(item.id);
-                        }
-                        _updateTotal(items);
-                      },
+                    return Card(
+                      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                      child: ListTile(
+                        title: Text(item.name),
+                        subtitle: Text('\$${item.cost.toStringAsFixed(2)} each'),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            // Minus Button
+                            IconButton(
+                              icon: const Icon(Icons.remove_circle_outline, color: Colors.red),
+                              onPressed: quantity > 0 ? () {
+                                setState(() {
+                                  if (quantity == 1) {
+                                    _itemQuantities.remove(item.id);
+                                  } else {
+                                    _itemQuantities[item.id!] = quantity - 1;
+                                  }
+                                });
+                                _updateTotal(items);
+                              } : null,
+                            ),
+                            // Quantity Display
+                            Text('$quantity', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                            // Plus Button
+                            IconButton(
+                              icon: const Icon(Icons.add_circle_outline, color: Colors.green),
+                              onPressed: () {
+                                if (_currentTotal + item.cost > _targetCost) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      content: Text('Over budget! Increase target or remove items.'),
+                                      backgroundColor: Colors.red,
+                                    ),
+                                  );
+                                  return;
+                                }
+                                setState(() {
+                                  _itemQuantities[item.id!] = quantity + 1;
+                                });
+                                _updateTotal(items);
+                              },
+                            ),
+                          ],
+                        ),
+                      ),
                     );
                   },
                 );
@@ -186,7 +232,6 @@ class _OrderScreenState extends State<OrderScreen> {
             ),
           ),
 
-          // Total & Save Button section
           Container(
             padding: const EdgeInsets.all(16.0),
             color: AppColors.sage,

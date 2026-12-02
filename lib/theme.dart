@@ -24,6 +24,7 @@ ThemeData buildAppTheme() {
       foregroundColor: Colors.white,
       centerTitle: true,
     ),
+
     textTheme: const TextTheme(
       bodyMedium: TextStyle(color: AppColors.brown),
       bodyLarge: TextStyle(color: AppColors.brown),
